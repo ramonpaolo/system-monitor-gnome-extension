@@ -1,31 +1,25 @@
 #!/bin/bash
+set -euo pipefail
 
-# Script to install the GNOME Shell extension
-echo "Downloading and installing the GNOME Shell extension..."
+SCRIPT_DIR="$(dirname "$(readlink -f "$0")")"
+UUID="system-monitor@system-monitor.com"
+INSTALL_DIR="$HOME/.local/share/gnome-shell/extensions/$UUID"
 
-# Create extensions directory if it doesn't exist
-mkdir -p ~/.local/share/gnome-shell/extensions
+echo "Installing $UUID from $SCRIPT_DIR..."
 
-# Download the extension (replace with the actual extension URL)
-EXTENSION_URL="https://github.com/ramonpaolo/system-monitor-gnome-extension/archive/main.zip"
-wget -O /tmp/extension.zip "$EXTENSION_URL"
+# Disabling first lets GNOME Shell unload the old instance without a restart.
+gnome-extensions disable "$UUID" >/dev/null 2>&1 || true
 
-# Extract the content
-unzip /tmp/extension.zip -d /tmp/
+mkdir -p "$(dirname "$INSTALL_DIR")"
+rm -rf -- "$INSTALL_DIR"
+mkdir -p "$INSTALL_DIR"
 
-rm -rf /tmp/extension.zip
+cp -- \
+    "$SCRIPT_DIR/extension.js" \
+    "$SCRIPT_DIR/metrics.js" \
+    "$SCRIPT_DIR/stylesheet.css" \
+    "$SCRIPT_DIR/metadata.json" \
+    "$INSTALL_DIR/"
 
-mv "/tmp/system-monitor-gnome-extension-main" ~/.local/share/gnome-shell/extensions/system-monitor@system-monitor.com
-
-# Restart GNOME Shell
-echo "Restarting GNOME Shell..."
-killall gnome-shell
-
-echo "Extension installed successfully!"
-
-echo "Enabling the extension..."
-
-export DISPLAY=:0
-export DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus"
-
-gnome-extensions enable system-monitor@system-monitor.com
+gnome-extensions enable "$UUID"
+echo "Extension installed and enabled: $INSTALL_DIR"
