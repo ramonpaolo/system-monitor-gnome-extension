@@ -165,24 +165,41 @@ const SystemInfoButton = GObject.registerClass(
             } catch (error) {
                 run.failure ??= `nvidia-smi wait setup failed: ${error.message}`;
                 this._cancelGpuProcess(run);
-                run.terminationPollId = GLib.timeout_add(
-                    GLib.PRIORITY_DEFAULT,
-                    10,
-                    () => {
-                        if (run.process.get_if_exited() || run.process.get_if_signaled()) {
-                            run.terminationPollId = 0;
-                            run.terminationObserved = true;
-                            this._finishGpuRun(run);
-                            return GLib.SOURCE_REMOVE;
-                        }
-                        return GLib.SOURCE_CONTINUE;
-                    },
-                );
+                try {
+                    run.terminationPollId = GLib.timeout_add(
+                        GLib.PRIORITY_DEFAULT,
+                        10,
+                        () => {
+                            if (run.process.get_if_exited() || run.process.get_if_signaled()) {
+                                run.terminationPollId = 0;
+                                run.terminationObserved = true;
+                                this._finishGpuRun(run);
+                                return GLib.SOURCE_REMOVE;
+                            }
+                            return GLib.SOURCE_CONTINUE;
+                        },
+                    );
+                } catch (pollError) {
+                    run.failure ??= `nvidia-smi termination poll setup failed: ${pollError.message}`;
+                    this._settleGpuRun(run, `nvidia-smi termination poll setup failed: ${pollError.message}`);
+                }
             }
         }
 
+        _settleGpuRun(run, failure = null) {
+            if (run.settled) {
+                return;
+            }
+
+            this._cancelGpuProcess(run, failure);
+            run.communicationDone = true;
+            run.terminationUnavailable = true;
+            this._finishGpuRun(run);
+        }
+
         _finishGpuRun(run) {
-            if (run.settled || !run.communicationDone || !run.terminationObserved) {
+            if (run.settled || !run.communicationDone
+                || (!run.terminationObserved && !run.terminationUnavailable)) {
                 return;
             }
 
@@ -227,6 +244,7 @@ const SystemInfoButton = GObject.registerClass(
                     terminationPollId: 0,
                     communicationDone: false,
                     terminationObserved: false,
+                    terminationUnavailable: false,
                     terminationRequested: false,
                     failure: null,
                     result: null,
@@ -239,6 +257,11 @@ const SystemInfoButton = GObject.registerClass(
                     run.process = Gio.Subprocess.new(args, flags);
                     this._gpuProcess = run.process;
                     this._gpuCancellable = run.cancellable;
+                    this._watchGpuProcess(run);
+                    if (run.settled) {
+                        return;
+                    }
+
                     run.timeoutId = GLib.timeout_add(
                         GLib.PRIORITY_DEFAULT,
                         NVIDIA_TIMEOUT_MS,
@@ -253,8 +276,6 @@ const SystemInfoButton = GObject.registerClass(
                             return GLib.SOURCE_REMOVE;
                         },
                     );
-
-                    this._watchGpuProcess(run);
 
                     try {
                         run.process.communicate_utf8_async(null, run.cancellable, (source, result) => {
@@ -289,6 +310,9 @@ const SystemInfoButton = GObject.registerClass(
                         this._finishGpuRun(run);
                     }
                 } catch (error) {
+                    if (run.settled) {
+                        return;
+                    }
                     run.communicationDone = true;
                     if (run.process === null) {
                         run.failure = `nvidia-smi setup failed: ${error.message}`;
@@ -433,13 +457,13 @@ const SystemInfoButton = GObject.registerClass(
                     console.error('system-monitor: CPU usage unavailable for the first sample');
                 }
             } catch (error) {
-                console.error('system-monitor: /proc/stat collection failed', error);
+                console.error(`system-monitor: /proc/stat collection failed: ${error.message}`, error);
             }
 
             try {
                 snapshot.cpuTemperature = this._readCpuTemperature();
             } catch (error) {
-                console.error('system-monitor: k10temp collection failed', error);
+                console.error(`system-monitor: k10temp collection failed: ${error.message}`, error);
             }
 
             try {
@@ -448,7 +472,7 @@ const SystemInfoButton = GObject.registerClass(
                 snapshot.ramUsedKiB = memory.usedKiB;
                 snapshot.ramTotalKiB = memory.totalKiB;
             } catch (error) {
-                console.error('system-monitor: /proc/meminfo collection failed', error);
+                console.error(`system-monitor: /proc/meminfo collection failed: ${error.message}`, error);
             }
 
             const gpu = await this.runNvidiaSmi();
