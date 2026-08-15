@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import {
   calculateCpuUsage,
@@ -132,6 +135,14 @@ test('formata VRAM e thresholds', () => {
   assert.equal(classifyMetric(null, 'usage'), 'unknown');
   assert.equal(classifyMetric(undefined, 'usage'), 'unknown');
   assert.equal(classifyMetric(NaN, 'usage'), 'unknown');
+});
+
+test('instalador atualiza a extensão sem remover o diretório registrado pelo GNOME', () => {
+  const repoPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const installer = fs.readFileSync(path.join(repoPath, 'install-extension.sh'), 'utf8');
+
+  assert.match(installer, /gnome-extensions list/);
+  assert.doesNotMatch(installer, /rm -rf -- "\$INSTALL_DIR"/);
 });
 
 test('mantém a ordem e o alinhamento vertical do painel', () => {

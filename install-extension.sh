@@ -14,7 +14,6 @@ if [[ $'\n'"$REGISTRY"$'\n' == *$'\n'"$UUID"$'\n'* ]]; then
 fi
 
 mkdir -p "$(dirname "$INSTALL_DIR")"
-rm -rf -- "$INSTALL_DIR"
 mkdir -p "$INSTALL_DIR"
 
 cp -- \
