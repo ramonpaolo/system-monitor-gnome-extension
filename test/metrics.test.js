@@ -155,6 +155,11 @@ test('mantém a ordem e o alinhamento vertical do painel', () => {
     /this\._layout\.add_child\(this\._(\w+)Label\);/g,
   )].map(match => match[1]);
   assert.deepEqual(panelLabels, ['cpu', 'ram', 'gpu', 'vram']);
+  const initialGpuLabel = widgetBlock[1].match(
+    /this\._gpuLabel = this\._createMetricLabel\('([^']+)', 'gpu-group'\);/,
+  );
+  assert.ok(initialGpuLabel);
+  assert.equal(initialGpuLabel[1], 'GPU N/D N/D N/D');
   assert.equal((widgetBlock[1].match(
     /new St\.Label\(\{ text: ' \| ', y_align: Clutter\.ActorAlign\.CENTER \}/g,
   ) ?? []).length, 3);

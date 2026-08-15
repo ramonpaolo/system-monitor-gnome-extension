@@ -87,7 +87,7 @@ const SystemInfoButton = GObject.registerClass(
 
         _createWidgets() {
             this._cpuLabel = this._createMetricLabel('CPU N/D N/D', 'cpu-group');
-            this._gpuLabel = this._createMetricLabel('GPU N/D N/D', 'gpu-group');
+            this._gpuLabel = this._createMetricLabel('GPU N/D N/D N/D', 'gpu-group');
             this._ramLabel = this._createMetricLabel('RAM N/D', 'memory-group');
             this._vramLabel = this._createMetricLabel('VRAM N/D', 'memory-group');
 
