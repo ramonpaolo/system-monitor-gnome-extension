@@ -7,6 +7,7 @@ import {
   calculateMemoryUsage,
   selectTctlTemperature,
   parseNvidiaCsv,
+  formatPowerWatts,
   formatVram,
   classifyMetric,
 } from '../metrics.js';
@@ -65,22 +66,45 @@ test('ignora Tctl com temperatura inválida', () => {
   assert.equal(selectTctlTemperature([{ label: 'Tccd1', millidegrees: 56750 }]), null);
 });
 
-test('interpreta a linha CSV do nvidia-smi', () => {
-  assert.deepEqual(parseNvidiaCsv('NVIDIA GeForce RTX 4090, 11, 40, 18572, 24564\n'), {
+test('interpreta potência na linha CSV da NVIDIA', () => {
+  assert.deepEqual(parseNvidiaCsv(
+    'NVIDIA GeForce RTX 4090, 11, 40, 18572, 24564, 42.97\n',
+  ), {
     name: 'NVIDIA GeForce RTX 4090',
     usagePercent: 11,
     temperatureC: 40,
     memoryUsedMiB: 18572,
     memoryTotalMiB: 24564,
     vramPercent: 75.6,
+    powerDrawW: 42.97,
   });
 });
 
 test('rejeita CSV da NVIDIA incompleto ou com números inválidos', () => {
   assert.equal(parseNvidiaCsv('NVIDIA, 11, 40, 18572\n'), null);
-  assert.equal(parseNvidiaCsv('NVIDIA, 11, nope, 18572, 24564\n'), null);
-  assert.equal(parseNvidiaCsv('NVIDIA, 11, 40, 18572, 24564, extra\n'), null);
-  assert.equal(parseNvidiaCsv('NVIDIA, Infinity, 40, 18572, 24564\n'), null);
+  assert.equal(parseNvidiaCsv('NVIDIA, 11, nope, 18572, 24564, 42\n'), null);
+  assert.equal(parseNvidiaCsv('NVIDIA, 11, 40, 18572, 24564, 42, extra\n'), null);
+  assert.equal(parseNvidiaCsv('NVIDIA, Infinity, 40, 18572, 24564, 42\n'), null);
+});
+
+test('mantém métricas GPU quando potência está indisponível', () => {
+  const result = parseNvidiaCsv('NVIDIA, 11, 40, 1000, 2000, N/A\n');
+  assert.equal(result.powerDrawW, null);
+  assert.equal(result.usagePercent, 11);
+  assert.equal(result.temperatureC, 40);
+  assert.equal(result.vramPercent, 50);
+});
+
+test('trata potência vazia ou inválida como indisponível', () => {
+  assert.equal(parseNvidiaCsv('NVIDIA, 11, 40, 1000, 2000,\n').powerDrawW, null);
+  assert.equal(parseNvidiaCsv('NVIDIA, 11, 40, 1000, 2000, invalid\n').powerDrawW, null);
+});
+
+test('formata potência em watts inteiros', () => {
+  assert.equal(formatPowerWatts(42.97), '43W');
+  assert.equal(formatPowerWatts(0), '0W');
+  assert.equal(formatPowerWatts(null), 'N/D');
+  assert.equal(formatPowerWatts(Number.NaN), 'N/D');
 });
 
 test('dados inválidos viram null e não zero', () => {

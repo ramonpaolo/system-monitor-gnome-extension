@@ -111,11 +111,11 @@ export function parseNvidiaCsv(text) {
   }
 
   const fields = lines[0].split(',').map((field) => field.trim());
-  if (fields.length !== 5 || fields[0] === '') {
+  if (fields.length !== 6 || fields[0] === '') {
     return null;
   }
 
-  const numbers = fields.slice(1).map((field) => field === '' ? NaN : Number(field));
+  const numbers = fields.slice(1, 5).map((field) => field === '' ? NaN : Number(field));
   if (!numbers.every(Number.isFinite)) {
     return null;
   }
@@ -125,6 +125,7 @@ export function parseNvidiaCsv(text) {
     return null;
   }
 
+  const powerValue = fields[5] === '' || fields[5] === 'N/A' ? NaN : Number(fields[5]);
   return {
     name: fields[0],
     usagePercent,
@@ -132,7 +133,12 @@ export function parseNvidiaCsv(text) {
     memoryUsedMiB,
     memoryTotalMiB,
     vramPercent: Number(((memoryUsedMiB / memoryTotalMiB) * 100).toFixed(1)),
+    powerDrawW: isFiniteNumber(powerValue) ? powerValue : null,
   };
+}
+
+export function formatPowerWatts(value) {
+  return isFiniteNumber(value) ? `${Math.round(value)}W` : 'N/D';
 }
 
 export function formatVram(usedMiB, totalMiB) {
