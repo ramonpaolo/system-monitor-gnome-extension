@@ -96,6 +96,10 @@ Expected: FAIL porque `parseNvidiaCsv()` ainda exige cinco campos, `formatPowerW
 
 Em `metrics.js`, aceitar exatamente seis campos. Validar os quatro campos numéricos existentes como antes. Interpretar o sexto campo como `null` quando vazio ou igual a `N/A`; para outro texto inválido também usar `null`, sem invalidar o resultado. Preservar o retorno `null` para campos obrigatórios inválidos.
 
+Ao atualizar os testes existentes, manter os casos que exercitam campos numéricos
+inválidos com seis colunas, por exemplo `NVIDIA, 11, nope, 18572, 24564, 42`,
+para que a asserção continue isolando o campo inválido pretendido.
+
 Implementar:
 
 ```js
