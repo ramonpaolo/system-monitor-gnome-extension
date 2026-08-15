@@ -8,7 +8,10 @@ INSTALL_DIR="$HOME/.local/share/gnome-shell/extensions/$UUID"
 echo "Installing $UUID from $SCRIPT_DIR..."
 
 # Disabling first lets GNOME Shell unload the old instance without a restart.
-gnome-extensions disable "$UUID" >/dev/null 2>&1 || true
+REGISTRY="$(gnome-extensions list)"
+if [[ $'\n'"$REGISTRY"$'\n' == *$'\n'"$UUID"$'\n'* ]]; then
+    gnome-extensions disable "$UUID"
+fi
 
 mkdir -p "$(dirname "$INSTALL_DIR")"
 rm -rf -- "$INSTALL_DIR"
