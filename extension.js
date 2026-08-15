@@ -47,6 +47,7 @@ const SystemInfoButton = GObject.registerClass(
             this._timerId = 0;
             this._gpuProcess = null;
             this._gpuCancellable = null;
+            this._gpuRun = null;
             this._previousCpuSample = null;
             this._snapshot = null;
 
@@ -121,7 +122,96 @@ const SystemInfoButton = GObject.registerClass(
             return item;
         }
 
+        _cancelGpuProcess(run, failure = null) {
+            if (run === null) {
+                return;
+            }
+
+            if (failure !== null && run.failure === null) {
+                run.failure = failure;
+            }
+            if (run.terminationRequested) {
+                return;
+            }
+
+            run.terminationRequested = true;
+            try {
+                run.cancellable.cancel();
+            } catch (error) {
+                console.error('system-monitor: nvidia-smi cancellation failed', error);
+            }
+            try {
+                if (run.process !== null) {
+                    run.process.force_exit();
+                }
+            } catch (error) {
+                console.error('system-monitor: nvidia-smi termination failed', error);
+            }
+        }
+
+        _watchGpuProcess(run) {
+            try {
+                run.process.wait_async(null, (source, result) => {
+                    try {
+                        source.wait_finish(result);
+                    } catch (error) {
+                        run.failure ??= `nvidia-smi wait failed: ${error.message}`;
+                        this._cancelGpuProcess(run);
+                    } finally {
+                        run.terminationObserved = true;
+                        this._finishGpuRun(run);
+                    }
+                });
+            } catch (error) {
+                run.failure ??= `nvidia-smi wait setup failed: ${error.message}`;
+                this._cancelGpuProcess(run);
+                run.terminationPollId = GLib.timeout_add(
+                    GLib.PRIORITY_DEFAULT,
+                    10,
+                    () => {
+                        if (run.process.get_if_exited() || run.process.get_if_signaled()) {
+                            run.terminationPollId = 0;
+                            run.terminationObserved = true;
+                            this._finishGpuRun(run);
+                            return GLib.SOURCE_REMOVE;
+                        }
+                        return GLib.SOURCE_CONTINUE;
+                    },
+                );
+            }
+        }
+
+        _finishGpuRun(run) {
+            if (run.settled || !run.communicationDone || !run.terminationObserved) {
+                return;
+            }
+
+            run.settled = true;
+            if (run.timeoutId !== 0) {
+                GLib.source_remove(run.timeoutId);
+                run.timeoutId = 0;
+            }
+            if (run.terminationPollId !== 0) {
+                GLib.source_remove(run.terminationPollId);
+                run.terminationPollId = 0;
+            }
+            if (run.failure !== null) {
+                console.error(`system-monitor: ${run.failure}`);
+            }
+            if (this._gpuRun === run) {
+                this._gpuRun = null;
+                this._gpuProcess = null;
+                this._gpuCancellable = null;
+            }
+            run.resolve(run.result);
+        }
+
         async runNvidiaSmi() {
+            if (this._gpuRun !== null) {
+                console.error('system-monitor: refusing overlapping nvidia-smi query');
+                return null;
+            }
+
             const args = [
                 'nvidia-smi',
                 '--query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total',
@@ -130,66 +220,83 @@ const SystemInfoButton = GObject.registerClass(
             const flags = Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE;
 
             return new Promise(resolve => {
-                let process = null;
-                let timeoutId = 0;
-                let settled = false;
-                const cancellable = new Gio.Cancellable();
-
-                const finish = result => {
-                    if (settled) {
-                        return;
-                    }
-
-                    settled = true;
-                    if (timeoutId !== 0) {
-                        GLib.source_remove(timeoutId);
-                        timeoutId = 0;
-                    }
-                    if (this._gpuProcess === process) {
-                        this._gpuProcess = null;
-                    }
-                    if (this._gpuCancellable === cancellable) {
-                        this._gpuCancellable = null;
-                    }
-                    resolve(result);
+                const run = {
+                    process: null,
+                    cancellable: new Gio.Cancellable(),
+                    timeoutId: 0,
+                    terminationPollId: 0,
+                    communicationDone: false,
+                    terminationObserved: false,
+                    terminationRequested: false,
+                    failure: null,
+                    result: null,
+                    resolve,
+                    settled: false,
                 };
+                this._gpuRun = run;
 
                 try {
-                    process = Gio.Subprocess.new(args, flags);
-                    this._gpuProcess = process;
-                    this._gpuCancellable = cancellable;
-                    timeoutId = GLib.timeout_add(
+                    run.process = Gio.Subprocess.new(args, flags);
+                    this._gpuProcess = run.process;
+                    this._gpuCancellable = run.cancellable;
+                    run.timeoutId = GLib.timeout_add(
                         GLib.PRIORITY_DEFAULT,
                         NVIDIA_TIMEOUT_MS,
                         () => {
-                            if (!settled) {
-                                try {
-                                    cancellable.cancel();
-                                    process.force_exit();
-                                } catch (error) {
-                                    console.error('system-monitor: nvidia-smi timeout cleanup failed', error);
-                                }
-                                finish(null);
+                            if (!run.settled) {
+                                run.timeoutId = 0;
+                                this._cancelGpuProcess(
+                                    run,
+                                    `nvidia-smi timed out after ${NVIDIA_TIMEOUT_MS}ms`,
+                                );
                             }
-                            timeoutId = 0;
                             return GLib.SOURCE_REMOVE;
                         },
                     );
 
-                    process.communicate_utf8_async(null, cancellable, (source, result) => {
-                        try {
-                            const [communicated, stdout] = source.communicate_utf8_finish(result);
-                            if (!communicated || !source.get_successful()) {
-                                finish(null);
-                                return;
+                    this._watchGpuProcess(run);
+
+                    try {
+                        run.process.communicate_utf8_async(null, run.cancellable, (source, result) => {
+                            try {
+                                const [communicated, stdout, stderr] = source.communicate_utf8_finish(result);
+                                const stderrDetails = typeof stderr === 'string' ? stderr.trim() : '';
+                                if (!communicated) {
+                                    run.failure ??= `nvidia-smi communication failed${stderrDetails ? `: ${stderrDetails}` : ''}`;
+                                    this._cancelGpuProcess(run);
+                                } else if (!source.get_successful()) {
+                                    run.failure ??= `nvidia-smi exited unsuccessfully${stderrDetails ? `: ${stderrDetails}` : ''}`;
+                                    this._cancelGpuProcess(run);
+                                } else {
+                                    run.result = parseNvidiaCsv(stdout);
+                                    if (run.result === null) {
+                                        const stdoutDetails = typeof stdout === 'string' ? stdout.trim() : '';
+                                        run.failure ??= `nvidia-smi parsing failed${stdoutDetails ? `: ${stdoutDetails}` : ': empty output'}`;
+                                        this._cancelGpuProcess(run);
+                                    }
+                                }
+                            } catch (error) {
+                                run.failure ??= `nvidia-smi communication failed: ${error.message}`;
+                                this._cancelGpuProcess(run);
+                            } finally {
+                                run.communicationDone = true;
+                                this._finishGpuRun(run);
                             }
-                            finish(parseNvidiaCsv(stdout));
-                        } catch (error) {
-                            finish(null);
-                        }
-                    });
+                        });
+                    } catch (error) {
+                        run.communicationDone = true;
+                        this._cancelGpuProcess(run, `nvidia-smi communication setup failed: ${error.message}`);
+                        this._finishGpuRun(run);
+                    }
                 } catch (error) {
-                    finish(null);
+                    run.communicationDone = true;
+                    if (run.process === null) {
+                        run.failure = `nvidia-smi setup failed: ${error.message}`;
+                        run.terminationObserved = true;
+                    } else {
+                        this._cancelGpuProcess(run, `nvidia-smi setup failed: ${error.message}`);
+                    }
+                    this._finishGpuRun(run);
                 }
             });
         }
@@ -356,7 +463,17 @@ const SystemInfoButton = GObject.registerClass(
                 snapshot.vramTotalMiB = gpu.memoryTotalMiB;
             }
 
-            snapshot.updatedAt = Date.now();
+            const hasValidMetric = [
+                snapshot.cpu,
+                snapshot.cpuTemperature,
+                snapshot.gpu,
+                snapshot.gpuTemperature,
+                snapshot.ram,
+                snapshot.vram,
+            ].some(value => typeof value === 'number' && Number.isFinite(value));
+            if (hasValidMetric) {
+                snapshot.updatedAt = Date.now();
+            }
             return snapshot;
         }
 
@@ -411,17 +528,14 @@ const SystemInfoButton = GObject.registerClass(
             label.remove_style_class_name('metric-critical');
             label.remove_style_class_name('metric-unknown');
 
-            let state = 'normal';
             if (states.includes('critical')) {
-                state = 'critical';
+                label.add_style_class_name('metric-critical');
             } else if (states.includes('warning')) {
-                state = 'warning';
-            } else if (states.includes('unknown')) {
-                state = 'unknown';
+                label.add_style_class_name('metric-warning');
             }
 
-            if (state !== 'normal') {
-                label.add_style_class_name(`metric-${state}`);
+            if (states.includes('unknown')) {
+                label.add_style_class_name('metric-unknown');
             }
         }
 
@@ -457,18 +571,7 @@ const SystemInfoButton = GObject.registerClass(
                 GLib.source_remove(this._timerId);
                 this._timerId = 0;
             }
-            if (this._gpuCancellable !== null) {
-                this._gpuCancellable.cancel();
-                this._gpuCancellable = null;
-            }
-            if (this._gpuProcess !== null) {
-                try {
-                    this._gpuProcess.force_exit();
-                } catch (error) {
-                    console.error('system-monitor: subprocess cleanup failed', error);
-                }
-                this._gpuProcess = null;
-            }
+            this._cancelGpuProcess(this._gpuRun);
 
             this._collecting = false;
             this._previousCpuSample = null;
