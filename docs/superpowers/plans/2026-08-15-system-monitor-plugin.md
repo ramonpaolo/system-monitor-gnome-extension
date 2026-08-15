@@ -128,7 +128,7 @@ test('dados inválidos viram null e não zero', () => {
 });
 
 test('formata VRAM e thresholds', () => {
-  assert.equal(formatVram(18572, 24564), '18.1/24.0G');
+  assert.equal(formatVram(18572, 24564), '18.1/24.0GiB');
   assert.equal(classifyMetric(79, 'usage'), 'normal');
   assert.equal(classifyMetric(80, 'usage'), 'warning');
   assert.equal(classifyMetric(95, 'usage'), 'critical');
@@ -186,7 +186,7 @@ Implementar `parseNvidiaCsv(text)` aceitando uma única linha CSV com os cinco c
 name, utilization.gpu, temperature.gpu, memory.used, memory.total
 ```
 
-Remover espaços ao redor dos campos, validar números finitos, permitir nomes contendo vírgula somente se a linha for tratada como CSV corretamente ou rejeitar a linha explicitamente, e retornar `null` para saída incompleta. Calcular `vramPercent` com uma casa decimal. Implementar `formatVram()` convertendo MiB para GiB decimal e retornando `N/D` quando qualquer valor for inválido.
+Remover espaços ao redor dos campos, validar números finitos, rejeitar linhas com quantidade diferente de cinco campos e retornar `null` para saída incompleta. Calcular `vramPercent` com uma casa decimal. Implementar `formatVram()` convertendo MiB para GiB binário com divisor `1024`, exibindo uma casa decimal e o sufixo `GiB`; retornar `N/D` quando qualquer valor for inválido.
 
 - [ ] **Step 6: Implementar classificação dos estados visuais**
 
@@ -241,7 +241,7 @@ Calcular CPU com `this._previousCpuSample`, RAM e CPU temperature independenteme
 
 - [ ] **Step 4: Criar o indicador agrupado do painel**
 
-Manter um único `PanelMenu.Button` registrado via `Main.panel.addToStatusArea('system-info', button, 0, 'right')`. Criar quatro labels agrupadas em `St.BoxLayout`: CPU, GPU, RAM e VRAM. Atualizar os textos para o formato compacto `CPU 18% 57°C | GPU 11% 40°C | RAM 55% | VRAM 18.6/24.6G`, usando `N/D` quando apropriado.
+Manter um único `PanelMenu.Button` registrado via `Main.panel.addToStatusArea('system-info', button, 0, 'right')`. Criar quatro labels agrupadas em `St.BoxLayout`: CPU, GPU, RAM e VRAM. Atualizar os textos para o formato compacto `CPU 18% 57°C | GPU 11% 40°C | RAM 55% | VRAM 18.1/24.0GiB`, usando `N/D` quando apropriado.
 
 - [ ] **Step 5: Criar o menu resumido**
 

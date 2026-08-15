@@ -21,7 +21,7 @@ The indicator is placed in the right side of the GNOME top panel and uses one
 compact visual group:
 
 ```text
-CPU 18% 57°C  |  GPU 11% 40°C  |  RAM 55%  |  VRAM 18.6/24.6G
+CPU 18% 57°C  |  GPU 11% 40°C  |  RAM 55%  |  VRAM 18.1/24.0GiB
 ```
 
 The displayed labels are grouped by resource rather than rendered as six
