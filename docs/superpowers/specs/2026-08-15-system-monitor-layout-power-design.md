@@ -13,6 +13,12 @@ CPU 18% 57°C | RAM 55% | GPU 11% 40°C 43W | VRAM 18.1/24.0GiB
 
 The same resource order will be used in the click menu.
 
+The GPU menu item uses the same power format:
+
+```text
+GPU: 11% / 40°C / 43W
+```
+
 ## Scope
 
 - Reorder the existing panel actors to CPU, RAM, GPU, VRAM.

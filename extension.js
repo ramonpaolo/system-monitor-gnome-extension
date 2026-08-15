@@ -16,6 +16,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
+import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import St from 'gi://St';
 import GObject from 'gi://GObject';
@@ -28,6 +29,7 @@ import {
     calculateMemoryUsage,
     classifyMetric,
     formatVram,
+    formatPowerWatts,
     parseMeminfo,
     parseNvidiaCsv,
     parseProcStat,
@@ -51,7 +53,10 @@ const SystemInfoButton = GObject.registerClass(
             this._previousCpuSample = null;
             this._snapshot = null;
 
-            this._layout = new St.BoxLayout({ style_class: 'system-info-layout' });
+            this._layout = new St.BoxLayout({
+                style_class: 'system-info-layout',
+                y_align: Clutter.ActorAlign.CENTER,
+            });
             this.add_child(this._layout);
             this._createWidgets();
             this._createMenu();
@@ -87,11 +92,11 @@ const SystemInfoButton = GObject.registerClass(
             this._vramLabel = this._createMetricLabel('VRAM N/D', 'memory-group');
 
             this._layout.add_child(this._cpuLabel);
-            this._layout.add_child(new St.Label({ text: ' | ' }));
-            this._layout.add_child(this._gpuLabel);
-            this._layout.add_child(new St.Label({ text: ' | ' }));
+            this._layout.add_child(new St.Label({ text: ' | ', y_align: Clutter.ActorAlign.CENTER }));
             this._layout.add_child(this._ramLabel);
-            this._layout.add_child(new St.Label({ text: ' | ' }));
+            this._layout.add_child(new St.Label({ text: ' | ', y_align: Clutter.ActorAlign.CENTER }));
+            this._layout.add_child(this._gpuLabel);
+            this._layout.add_child(new St.Label({ text: ' | ', y_align: Clutter.ActorAlign.CENTER }));
             this._layout.add_child(this._vramLabel);
         }
 
@@ -99,15 +104,18 @@ const SystemInfoButton = GObject.registerClass(
             return new St.Label({
                 text,
                 style_class: `metric-label ${group}`,
+                y_align: Clutter.ActorAlign.CENTER,
             });
         }
 
         _createMenu() {
             this._menuItems = {
                 cpu: this._addMenuItem('CPU: N/D / N/D'),
-                gpu: this._addMenuItem('GPU: N/D / N/D'),
-                separator: this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem()),
+                separatorCpuRam: this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem()),
                 ram: this._addMenuItem('RAM: N/D / N/D'),
+                separatorRamGpu: this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem()),
+                gpu: this._addMenuItem('GPU: N/D / N/D / N/D'),
+                separatorGpuVram: this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem()),
                 vram: this._addMenuItem('VRAM: N/D / N/D'),
                 name: this._addMenuItem('GPU: N/D'),
                 updatedAt: this._addMenuItem('Atualizado: N/D'),
@@ -290,7 +298,7 @@ const SystemInfoButton = GObject.registerClass(
 
             const args = [
                 'nvidia-smi',
-                '--query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total',
+                '--query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total,power.draw',
                 '--format=csv,noheader,nounits',
             ];
             const flags = Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE;
@@ -523,6 +531,7 @@ const SystemInfoButton = GObject.registerClass(
                 cpuTemperature: null,
                 gpu: null,
                 gpuTemperature: null,
+                gpuPowerW: null,
                 ram: null,
                 vram: null,
                 gpuName: null,
@@ -565,6 +574,7 @@ const SystemInfoButton = GObject.registerClass(
             } else {
                 snapshot.gpu = gpu.usagePercent;
                 snapshot.gpuTemperature = gpu.temperatureC;
+                snapshot.gpuPowerW = gpu.powerDrawW;
                 snapshot.vram = gpu.vramPercent;
                 snapshot.gpuName = gpu.name;
                 snapshot.vramUsedMiB = gpu.memoryUsedMiB;
@@ -606,7 +616,7 @@ const SystemInfoButton = GObject.registerClass(
 
         _renderSnapshot(snapshot) {
             this._cpuLabel.text = `CPU ${this._formatPercent(snapshot.cpu)} ${this._formatTemperature(snapshot.cpuTemperature)}`;
-            this._gpuLabel.text = `GPU ${this._formatPercent(snapshot.gpu)} ${this._formatTemperature(snapshot.gpuTemperature)}`;
+            this._gpuLabel.text = `GPU ${this._formatPercent(snapshot.gpu)} ${this._formatTemperature(snapshot.gpuTemperature)} ${formatPowerWatts(snapshot.gpuPowerW)}`;
             this._ramLabel.text = `RAM ${this._formatPercent(snapshot.ram)}`;
             this._vramLabel.text = `VRAM ${formatVram(snapshot.vramUsedMiB, snapshot.vramTotalMiB)}`;
 
@@ -649,8 +659,8 @@ const SystemInfoButton = GObject.registerClass(
 
         _updateMenu(snapshot) {
             this._menuItems.cpu.label.text = `CPU: ${this._formatPercent(snapshot.cpu)} / ${this._formatTemperature(snapshot.cpuTemperature)}`;
-            this._menuItems.gpu.label.text = `GPU: ${this._formatPercent(snapshot.gpu)} / ${this._formatTemperature(snapshot.gpuTemperature)}`;
             this._menuItems.ram.label.text = `RAM: ${this._formatMemory(snapshot.ramUsedKiB)} / ${this._formatMemory(snapshot.ramTotalKiB)} (${this._formatPercent(snapshot.ram)})`;
+            this._menuItems.gpu.label.text = `GPU: ${this._formatPercent(snapshot.gpu)} / ${this._formatTemperature(snapshot.gpuTemperature)} / ${formatPowerWatts(snapshot.gpuPowerW)}`;
             this._menuItems.vram.label.text = `VRAM: ${formatVram(snapshot.vramUsedMiB, snapshot.vramTotalMiB)} (${this._formatPercent(snapshot.vram)})`;
             this._menuItems.name.label.text = `GPU: ${snapshot.gpuName ?? 'N/D'}`;
             this._menuItems.updatedAt.label.text = `Atualizado: ${this._formatUpdatedAt(snapshot.updatedAt)}`;

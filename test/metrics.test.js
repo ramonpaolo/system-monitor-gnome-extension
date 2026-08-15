@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   calculateCpuUsage,
   parseProcStat,
@@ -11,6 +12,9 @@ import {
   formatVram,
   classifyMetric,
 } from '../metrics.js';
+
+const extensionSource = readFileSync(new URL('../extension.js', import.meta.url), 'utf8');
+const stylesheetSource = readFileSync(new URL('../stylesheet.css', import.meta.url), 'utf8');
 
 test('calcula CPU pela diferença entre amostras', () => {
   const previous = { user: 100, nice: 0, system: 100, idle: 800, iowait: 0, irq: 0, softirq: 0, steal: 0 };
@@ -128,4 +132,48 @@ test('formata VRAM e thresholds', () => {
   assert.equal(classifyMetric(null, 'usage'), 'unknown');
   assert.equal(classifyMetric(undefined, 'usage'), 'unknown');
   assert.equal(classifyMetric(NaN, 'usage'), 'unknown');
+});
+
+test('mantém a ordem e o alinhamento vertical do painel', () => {
+  const widgetBlock = extensionSource.match(
+    /_createWidgets\(\) \{([\s\S]*?)\n\s+\}\n\n\s+_createMetricLabel/,
+  );
+  assert.ok(widgetBlock);
+
+  const panelLabels = [...widgetBlock[1].matchAll(
+    /this\._layout\.add_child\(this\._(\w+)Label\);/g,
+  )].map(match => match[1]);
+  assert.deepEqual(panelLabels, ['cpu', 'ram', 'gpu', 'vram']);
+  assert.equal((widgetBlock[1].match(
+    /new St\.Label\(\{ text: ' \| ', y_align: Clutter\.ActorAlign\.CENTER \}/g,
+  ) ?? []).length, 3);
+  assert.equal((extensionSource.match(/y_align: Clutter\.ActorAlign\.CENTER/g) ?? []).length, 5);
+  assert.match(extensionSource, /import Clutter from 'gi:\/\/Clutter';/);
+  assert.match(stylesheetSource, /\.metric-label \{[\s\S]*font-size: 1em;/);
+});
+
+test('mantém a ordem dos itens do menu e exibe potência da GPU', () => {
+  const menuBlock = extensionSource.match(
+    /this\._menuItems = \{([\s\S]*?)\n\s+\};/,
+  );
+  assert.ok(menuBlock);
+  const menuKeys = [...menuBlock[1].matchAll(
+    /^\s+(cpu|ram|gpu|vram|name|updatedAt):/gm,
+  )].map(match => match[1]);
+  assert.deepEqual(menuKeys, ['cpu', 'ram', 'gpu', 'vram', 'name', 'updatedAt']);
+
+  const updateBlock = extensionSource.match(
+    /_updateMenu\(snapshot\) \{([\s\S]*?)\n\s+\}\n\n\s+_formatMemory/,
+  );
+  assert.ok(updateBlock);
+  const updatedKeys = [...updateBlock[1].matchAll(
+    /this\._menuItems\.(cpu|ram|gpu|vram|name|updatedAt)\.label\.text/g,
+  )].map(match => match[1]);
+  assert.deepEqual(updatedKeys, ['cpu', 'ram', 'gpu', 'vram', 'name', 'updatedAt']);
+  assert.match(extensionSource, /'--query-gpu=name,utilization\.gpu,temperature\.gpu,memory\.used,memory\.total,power\.draw',/);
+  assert.match(extensionSource, /this\._gpuLabel\.text = `GPU \$\{this\._formatPercent\(snapshot\.gpu\)\} \$\{this\._formatTemperature\(snapshot\.gpuTemperature\)\} \$\{formatPowerWatts\(snapshot\.gpuPowerW\)\}`;/);
+  assert.match(extensionSource, /GPU: \$\{this\._formatPercent\(snapshot\.gpu\)\} \/ \$\{this\._formatTemperature\(snapshot\.gpuTemperature\)\} \/ \$\{formatPowerWatts\(snapshot\.gpuPowerW\)\}/);
+  assert.match(extensionSource, /formatPowerWatts\(snapshot\.gpuPowerW\)/);
+  assert.match(extensionSource, /gpuPowerW: null/);
+  assert.match(extensionSource, /snapshot\.gpuPowerW = gpu\.powerDrawW/);
 });

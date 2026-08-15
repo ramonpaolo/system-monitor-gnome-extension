@@ -4,17 +4,19 @@
 
 ## English
 
-This GNOME Shell 50 extension displays six system metrics in the panel:
+This GNOME Shell 50 extension displays seven system metrics in the panel, in the order `CPU | RAM | GPU | VRAM`:
 - CPU usage
 - CPU temperature
 - GPU usage
 - GPU temperature
+- instantaneous GPU power draw in watts
 - RAM usage
 - VRAM usage (used/total)
 
 ### Features
 - Updates every 2 seconds without blocking GNOME Shell.
 - Displays `N/D` when a metric is unavailable instead of reporting a false zero.
+- Displays instantaneous NVIDIA GPU power draw as rounded watts in the panel and menu.
 - Uses binary GiB (`1024 MiB`) for VRAM values.
 - Current hardware scope is NVIDIA GPUs through `nvidia-smi` and AMD CPU temperature through the `k10temp` sensor and its `Tctl` reading.
 
@@ -47,17 +49,19 @@ The extension is intended for the current Wayland session. After installation:
 
 ## Português
 
-Esta extensão do GNOME Shell 50 exibe seis métricas no painel:
+Esta extensão do GNOME Shell 50 exibe sete métricas no painel, na ordem `CPU | RAM | GPU | VRAM`:
 - uso da CPU
 - temperatura da CPU
 - uso da GPU
 - temperatura da GPU
+- potência instantânea da GPU em watts
 - uso da RAM
 - uso da VRAM (usada/total)
 
 ### Recursos
 - Atualização a cada 2 segundos sem bloquear o GNOME Shell.
 - Exibe `N/D` quando uma métrica não está disponível, em vez de inventar o valor zero.
+- Exibe a potência instantânea da GPU NVIDIA em watts arredondados no painel e no menu.
 - Usa GiB binário (`1024 MiB`) para os valores de VRAM.
 - O escopo atual é GPU NVIDIA via `nvidia-smi` e temperatura de CPU AMD via o sensor `k10temp` e a leitura `Tctl`.
 
