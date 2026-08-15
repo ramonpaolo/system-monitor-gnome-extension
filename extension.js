@@ -16,273 +16,469 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
+import Gio from 'gi://Gio';
 import St from 'gi://St';
 import GObject from 'gi://GObject';
 import GLib from 'gi://GLib';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+import {
+    calculateCpuUsage,
+    calculateMemoryUsage,
+    classifyMetric,
+    formatVram,
+    parseMeminfo,
+    parseNvidiaCsv,
+    parseProcStat,
+    selectTctlTemperature,
+} from './metrics.js';
+
+const UPDATE_INTERVAL_SECONDS = 2;
+const NVIDIA_TIMEOUT_MS = 1500;
 
 const SystemInfoButton = GObject.registerClass(
     class SystemInfoButton extends PanelMenu.Button {
         _init() {
             super._init(0.0, _('System Information'), false);
 
+            this._destroyed = false;
+            this._collecting = false;
+            this._timerId = 0;
+            this._gpuProcess = null;
+            this._gpuCancellable = null;
+            this._previousCpuSample = null;
+            this._snapshot = null;
+
             this._layout = new St.BoxLayout({ style_class: 'system-info-layout' });
             this.add_child(this._layout);
-
             this._createWidgets();
+            this._createMenu();
+        }
 
-            this._updateInterval = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 2000, () => {
-                this._updateInfo();
-                return GLib.SOURCE_CONTINUE;
-            });
+        start() {
+            if (this._destroyed || this._timerId !== 0) {
+                return;
+            }
 
-            this._updateInfo();
+            this._collectAndRender();
+            this._timerId = GLib.timeout_add_seconds(
+                GLib.PRIORITY_DEFAULT,
+                UPDATE_INTERVAL_SECONDS,
+                () => {
+                    if (this._destroyed) {
+                        this._timerId = 0;
+                        return GLib.SOURCE_REMOVE;
+                    }
+
+                    if (!this._collecting) {
+                        this._collectAndRender();
+                    }
+                    return GLib.SOURCE_CONTINUE;
+                },
+            );
         }
 
         _createWidgets() {
-            this._cpuLabel = new St.Label({
-                text: 'CPU 0%',
-                style_class: 'system-info-label cpu-group'
-            });
-
-            this._cpuTempLabel = new St.Label({
-                text: 'CPU Temp 0°C',
-                style_class: 'system-info-label cpu-group'
-            });
-
-            this._gpuUsageLabel = new St.Label({
-                text: 'GPU 0%',
-                style_class: 'system-info-label gpu-group'
-            });
-
-            this._gpuTempLabel = new St.Label({
-                text: 'GPU Temp 0°C',
-                style_class: 'system-info-label gpu-group'
-            });
-
-            this._memoryLabel = new St.Label({
-                text: 'Memory 0%',
-                style_class: 'system-info-label memory-group'
-            });
+            this._cpuLabel = this._createMetricLabel('CPU N/D N/D', 'cpu-group');
+            this._gpuLabel = this._createMetricLabel('GPU N/D N/D', 'gpu-group');
+            this._ramLabel = this._createMetricLabel('RAM N/D', 'memory-group');
+            this._vramLabel = this._createMetricLabel('VRAM N/D', 'memory-group');
 
             this._layout.add_child(this._cpuLabel);
             this._layout.add_child(new St.Label({ text: ' | ' }));
-
-            this._layout.add_child(this._cpuTempLabel);
+            this._layout.add_child(this._gpuLabel);
             this._layout.add_child(new St.Label({ text: ' | ' }));
-
-            this._layout.add_child(this._gpuUsageLabel);
+            this._layout.add_child(this._ramLabel);
             this._layout.add_child(new St.Label({ text: ' | ' }));
-
-            this._layout.add_child(this._gpuTempLabel);
-            this._layout.add_child(new St.Label({ text: ' | ' }));
-
-            this._layout.add_child(this._memoryLabel);
+            this._layout.add_child(this._vramLabel);
         }
 
-        _updateInfo() {
-            try {
-                const cpuUsage = this._getCPUUsage();
-                const cpuTemp = this._getCPUTemperature();
-                const gpuUsage = this._getGPUUsage();
-                const gpuTemp = this._getGPUTemperature();
-                const memoryUsage = this._getMemoryUsage();
-
-                this._cpuLabel.text = `CPU ${cpuUsage}%`;
-                this._cpuTempLabel.text = `CPU Temp ${cpuTemp}°C`;
-                this._gpuUsageLabel.text = `GPU ${gpuUsage}%`;
-                this._gpuTempLabel.text = `GPU Temp ${gpuTemp}°C`;
-                this._memoryLabel.text = `Memory ${memoryUsage}%`;
-
-            } catch (error) {
-                console.error('Erro ao atualizar informações do sistema:', error);
-            }
+        _createMetricLabel(text, group) {
+            return new St.Label({
+                text,
+                style_class: `metric-label ${group}`,
+            });
         }
 
-        _getCPUUsage() {
-            try {
-                const cpuFile = '/proc/stat';
-                const cpuData = GLib.file_get_contents(cpuFile)[1].toString();
-                const lines = cpuData.split('\n');
+        _createMenu() {
+            this._menuItems = {
+                cpu: this._addMenuItem('CPU: N/D / N/D'),
+                gpu: this._addMenuItem('GPU: N/D / N/D'),
+                separator: this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem()),
+                ram: this._addMenuItem('RAM: N/D / N/D'),
+                vram: this._addMenuItem('VRAM: N/D / N/D'),
+                name: this._addMenuItem('GPU: N/D'),
+                updatedAt: this._addMenuItem('Atualizado: N/D'),
+            };
+        }
 
-                if (lines.length > 0) {
-                    const cpuLine = lines[0];
-                    const cpuParts = cpuLine.split(/\s+/);
+        _addMenuItem(text) {
+            const item = new PopupMenu.PopupMenuItem(text);
+            item.actor.reactive = false;
+            item.actor.can_focus = false;
+            this.menu.addMenuItem(item);
+            return item;
+        }
 
-                    if (cpuParts.length >= 10) {
-                        const user = parseInt(cpuParts[1]);
-                        const nice = parseInt(cpuParts[2]);
-                        const system = parseInt(cpuParts[3]);
-                        const idle = parseInt(cpuParts[4]);
-                        const iowait = parseInt(cpuParts[5]);
-                        const irq = parseInt(cpuParts[6]);
-                        const softirq = parseInt(cpuParts[7]);
-                        const steal = parseInt(cpuParts[8]);
+        async runNvidiaSmi() {
+            const args = [
+                'nvidia-smi',
+                '--query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total',
+                '--format=csv,noheader,nounits',
+            ];
+            const flags = Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE;
 
-                        const total = user + nice + system + idle + iowait + irq + softirq + steal;
+            return new Promise(resolve => {
+                let process = null;
+                let timeoutId = 0;
+                let settled = false;
+                const cancellable = new Gio.Cancellable();
 
-                        const idleTime = idle + iowait;
+                const finish = result => {
+                    if (settled) {
+                        return;
+                    }
 
-                        if (this._lastCpuTotal === undefined) {
-                            this._lastCpuTotal = total;
-                            this._lastCpuIdle = idleTime;
-                            return 0;
+                    settled = true;
+                    if (timeoutId !== 0) {
+                        GLib.source_remove(timeoutId);
+                        timeoutId = 0;
+                    }
+                    if (this._gpuProcess === process) {
+                        this._gpuProcess = null;
+                    }
+                    if (this._gpuCancellable === cancellable) {
+                        this._gpuCancellable = null;
+                    }
+                    resolve(result);
+                };
+
+                try {
+                    process = Gio.Subprocess.new(args, flags);
+                    this._gpuProcess = process;
+                    this._gpuCancellable = cancellable;
+                    timeoutId = GLib.timeout_add(
+                        GLib.PRIORITY_DEFAULT,
+                        NVIDIA_TIMEOUT_MS,
+                        () => {
+                            if (!settled) {
+                                try {
+                                    cancellable.cancel();
+                                    process.force_exit();
+                                } catch (error) {
+                                    console.error('system-monitor: nvidia-smi timeout cleanup failed', error);
+                                }
+                                finish(null);
+                            }
+                            timeoutId = 0;
+                            return GLib.SOURCE_REMOVE;
+                        },
+                    );
+
+                    process.communicate_utf8_async(null, cancellable, (source, result) => {
+                        try {
+                            const [communicated, stdout] = source.communicate_utf8_finish(result);
+                            if (!communicated || !source.get_successful()) {
+                                finish(null);
+                                return;
+                            }
+                            finish(parseNvidiaCsv(stdout));
+                        } catch (error) {
+                            finish(null);
                         }
+                    });
+                } catch (error) {
+                    finish(null);
+                }
+            });
+        }
 
-                        const totalDiff = total - this._lastCpuTotal;
-                        const idleDiff = idleTime - this._lastCpuIdle;
+        _readLocalFile(path) {
+            const [success, contents] = GLib.file_get_contents(path);
+            if (!success) {
+                throw new Error(`unable to read ${path}`);
+            }
 
-                        if (totalDiff > 0) {
-                            const usage = Math.floor(((totalDiff - idleDiff) / totalDiff) * 100);
-                            this._lastCpuTotal = total;
-                            this._lastCpuIdle = idleTime;
-                            return Math.min(100, Math.max(0, usage));
+            if (typeof contents === 'string') {
+                return contents;
+            }
+            return new TextDecoder().decode(contents);
+        }
+
+        _readCpuSample() {
+            const sample = parseProcStat(this._readLocalFile('/proc/stat'));
+            if (!sample) {
+                throw new Error('invalid /proc/stat');
+            }
+            return sample;
+        }
+
+        _readMemory() {
+            const parsed = parseMeminfo(this._readLocalFile('/proc/meminfo'));
+            if (!parsed) {
+                throw new Error('invalid /proc/meminfo');
+            }
+
+            const usage = calculateMemoryUsage(parsed.totalKiB, parsed.availableKiB);
+            if (!usage) {
+                throw new Error('invalid memory values');
+            }
+
+            return {
+                totalKiB: parsed.totalKiB,
+                usedKiB: usage.usedKiB,
+                percent: usage.percent,
+            };
+        }
+
+        _readCpuTemperature() {
+            const hwmon = Gio.File.new_for_path('/sys/class/hwmon');
+            const hwmonEnumerator = hwmon.enumerate_children(
+                'standard::name',
+                Gio.FileQueryInfoFlags.NONE,
+                null,
+            );
+            let temperature = null;
+
+            try {
+                let info;
+                while ((info = hwmonEnumerator.next_file(null)) !== null) {
+                    const device = hwmon.get_child(info.get_name());
+                    let deviceName;
+                    try {
+                        deviceName = this._readLocalFile(device.get_child('name').get_path()).trim();
+                    } catch (error) {
+                        continue;
+                    }
+
+                    if (deviceName !== 'k10temp') {
+                        continue;
+                    }
+
+                    const records = [];
+                    const sensorEnumerator = device.enumerate_children(
+                        'standard::name',
+                        Gio.FileQueryInfoFlags.NONE,
+                        null,
+                    );
+                    try {
+                        let sensorInfo;
+                        while ((sensorInfo = sensorEnumerator.next_file(null)) !== null) {
+                            const labelMatch = /^temp(\d+)_label$/.exec(sensorInfo.get_name());
+                            if (!labelMatch) {
+                                continue;
+                            }
+
+                            try {
+                                const index = labelMatch[1];
+                                const label = this._readLocalFile(
+                                    device.get_child(`temp${index}_label`).get_path(),
+                                ).trim();
+                                const millidegrees = Number(this._readLocalFile(
+                                    device.get_child(`temp${index}_input`).get_path(),
+                                ).trim());
+                                if (Number.isFinite(millidegrees)) {
+                                    records.push({ label, millidegrees });
+                                }
+                            } catch (error) {
+                                // A broken sensor pair should not hide other k10temp readings.
+                            }
                         }
-
-                        this._lastCpuTotal = total;
-                        this._lastCpuIdle = idleTime;
+                    } finally {
+                        sensorEnumerator.close(null);
                     }
+
+                    temperature = selectTctlTemperature(records);
+                    break;
                 }
-            } catch (error) {
-                console.error('Erro ao obter CPU usage:', error);
+            } finally {
+                hwmonEnumerator.close(null);
             }
 
-            return 0;
+            if (temperature === null) {
+                throw new Error('k10temp Tctl unavailable');
+            }
+            return temperature;
         }
 
-        _getCPUTemperature() {
+        async collectSnapshot() {
+            const snapshot = {
+                cpu: null,
+                cpuTemperature: null,
+                gpu: null,
+                gpuTemperature: null,
+                ram: null,
+                vram: null,
+                gpuName: null,
+                updatedAt: null,
+                ramUsedKiB: null,
+                ramTotalKiB: null,
+                vramUsedMiB: null,
+                vramTotalMiB: null,
+            };
+
             try {
-                const thermalFile = '/sys/class/thermal/thermal_zone0/temp';
-                if (GLib.file_test(thermalFile, GLib.FileTest.EXISTS)) {
-                    const tempData = GLib.file_get_contents(thermalFile)[1].toString();
-                    return Math.floor(parseInt(tempData.trim()) / 1000);
+                const currentCpuSample = this._readCpuSample();
+                snapshot.cpu = calculateCpuUsage(this._previousCpuSample, currentCpuSample);
+                this._previousCpuSample = currentCpuSample;
+                if (snapshot.cpu === null) {
+                    console.error('system-monitor: CPU usage unavailable for the first sample');
                 }
-
-                const [success, stdout] = GLib.spawn_command_line_sync('sensors -j');
-
-                if (success && stdout.length > 0) {
-                    const output = stdout.toString();
-                    const cpuTempMatch = output.match(/"([a-zA-Z0-9]+)_temp\d*":\s*\{[^}]*"temp\d*_input":\s*(\d+)/);
-                    if (cpuTempMatch) {
-                        return Math.floor(parseInt(cpuTempMatch[2]) / 1000);
-                    }
-                }
-
-                const [success2, stdout2] = GLib.spawn_command_line_sync('sensors');
-
-                if (success2 && stdout2.length > 0) {
-                    const output = stdout2.toString();
-                    const tempMatch = output.match(/(?:CPU|cpu).*?(\d+(?:\.\d+)?)°C/);
-                    if (tempMatch) {
-                        return Math.floor(parseFloat(tempMatch[1]));
-                    }
-                }
-
             } catch (error) {
-                console.error('Erro ao obter temperatura da CPU:', error);
+                console.error('system-monitor: /proc/stat collection failed', error);
             }
 
-            return 0;
+            try {
+                snapshot.cpuTemperature = this._readCpuTemperature();
+            } catch (error) {
+                console.error('system-monitor: k10temp collection failed', error);
+            }
+
+            try {
+                const memory = this._readMemory();
+                snapshot.ram = memory.percent;
+                snapshot.ramUsedKiB = memory.usedKiB;
+                snapshot.ramTotalKiB = memory.totalKiB;
+            } catch (error) {
+                console.error('system-monitor: /proc/meminfo collection failed', error);
+            }
+
+            const gpu = await this.runNvidiaSmi();
+            if (gpu === null) {
+                console.error('system-monitor: nvidia-smi collection failed');
+            } else {
+                snapshot.gpu = gpu.usagePercent;
+                snapshot.gpuTemperature = gpu.temperatureC;
+                snapshot.vram = gpu.vramPercent;
+                snapshot.gpuName = gpu.name;
+                snapshot.vramUsedMiB = gpu.memoryUsedMiB;
+                snapshot.vramTotalMiB = gpu.memoryTotalMiB;
+            }
+
+            snapshot.updatedAt = Date.now();
+            return snapshot;
         }
 
-        _getGPUUsage() {
-            try {
-                const [success, stdout, stderr] = GLib.spawn_command_line_sync('nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits');
-
-                if (success && stdout.length > 0) {
-                    const usage = stdout.toString().trim();
-                    return parseInt(usage) || 0;
-                }
-
-                const [success2, stdout2] = GLib.spawn_command_line_sync('glxinfo | grep -i "gpu.*utilization"');
-
-                if (success2 && stdout2.length > 0) {
-                    const output = stdout2.toString();
-                    const usageMatch = output.match(/(\d+)%/);
-                    if (usageMatch) {
-                        return parseInt(usageMatch[1]);
-                    }
-                }
-
-            } catch (error) {
-                console.error('Erro ao obter uso da GPU:', error);
+        async _collectAndRender() {
+            if (this._destroyed || this._collecting) {
+                return;
             }
 
-            return 0;
+            this._collecting = true;
+            try {
+                const snapshot = await this.collectSnapshot();
+                if (!this._destroyed) {
+                    this._snapshot = snapshot;
+                    this._renderSnapshot(snapshot);
+                }
+            } catch (error) {
+                console.error('system-monitor: snapshot collection failed', error);
+            } finally {
+                this._collecting = false;
+            }
         }
 
-        _getGPUTemperature() {
-            try {
-                const [success, stdout, stderr] = GLib.spawn_command_line_sync('nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits');
+        _renderSnapshot(snapshot) {
+            this._cpuLabel.text = `CPU ${this._formatPercent(snapshot.cpu)} ${this._formatTemperature(snapshot.cpuTemperature)}`;
+            this._gpuLabel.text = `GPU ${this._formatPercent(snapshot.gpu)} ${this._formatTemperature(snapshot.gpuTemperature)}`;
+            this._ramLabel.text = `RAM ${this._formatPercent(snapshot.ram)}`;
+            this._vramLabel.text = `VRAM ${formatVram(snapshot.vramUsedMiB, snapshot.vramTotalMiB)}`;
 
-                if (success && stdout.length > 0) {
-                    const temp = stdout.toString().trim();
-                    return parseInt(temp) || 0;
-                }
-
-                const [success2, stdout2] = GLib.spawn_command_line_sync('sensors -j');
-
-                if (success2 && stdout2.length > 0) {
-                    const output = stdout2.toString();
-                    const gpuTempMatch = output.match(/"([a-zA-Z0-9]+)_temp\d*":\s*\{[^}]*"temp\d*_input":\s*(\d+)/);
-                    if (gpuTempMatch) {
-                        return Math.floor(parseInt(gpuTempMatch[2]) / 1000);
-                    }
-                }
-
-                const [success3, stdout3] = GLib.spawn_command_line_sync('sensors');
-
-                if (success3 && stdout3.length > 0) {
-                    const output = stdout3.toString();
-                    const tempMatch = output.match(/(?:GPU|gpu).*?(\d+(?:\.\d+)?)°C/);
-                    if (tempMatch) {
-                        return Math.floor(parseFloat(tempMatch[1]));
-                    }
-                }
-
-            } catch (error) {
-                console.error('Erro ao obter temperatura da GPU:', error);
-            }
-
-            return 0;
+            this._setMetricState(this._cpuLabel, [
+                classifyMetric(snapshot.cpu, 'usage'),
+                classifyMetric(snapshot.cpuTemperature, 'temperature'),
+            ]);
+            this._setMetricState(this._gpuLabel, [
+                classifyMetric(snapshot.gpu, 'usage'),
+                classifyMetric(snapshot.gpuTemperature, 'temperature'),
+            ]);
+            this._setMetricState(this._ramLabel, [classifyMetric(snapshot.ram, 'usage')]);
+            this._setMetricState(this._vramLabel, [classifyMetric(snapshot.vram, 'usage')]);
+            this._updateMenu(snapshot);
         }
 
-        _getMemoryUsage() {
-            try {
-                const memFile = '/proc/meminfo';
-                const memData = GLib.file_get_contents(memFile)[1].toString();
-                const lines = memData.split('\n');
+        _formatPercent(value) {
+            return value === null ? 'N/D' : `${value}%`;
+        }
 
-                let totalMem = 0;
-                let freeMem = 0;
-                let availableMem = 0;
+        _formatTemperature(value) {
+            return value === null ? 'N/D' : `${value}°C`;
+        }
 
-                for (const line of lines) {
-                    if (line.startsWith('MemTotal:')) {
-                        totalMem = parseInt(line.split(':')[1].trim().split(' ')[0]);
-                    } else if (line.startsWith('MemFree:')) {
-                        freeMem = parseInt(line.split(':')[1].trim().split(' ')[0]);
-                    } else if (line.startsWith('MemAvailable:')) {
-                        availableMem = parseInt(line.split(':')[1].trim().split(' ')[0]);
-                    }
-                }
+        _setMetricState(label, states) {
+            label.remove_style_class_name('metric-warning');
+            label.remove_style_class_name('metric-critical');
+            label.remove_style_class_name('metric-unknown');
 
-                if (totalMem > 0) {
-                    const usedMem = totalMem - availableMem;
-                    return Math.floor((usedMem / totalMem) * 100);
-                }
-            } catch (error) {
-                console.error('Erro ao obter uso de memória:', error);
+            let state = 'normal';
+            if (states.includes('critical')) {
+                state = 'critical';
+            } else if (states.includes('warning')) {
+                state = 'warning';
+            } else if (states.includes('unknown')) {
+                state = 'unknown';
             }
 
-            return 0;
+            if (state !== 'normal') {
+                label.add_style_class_name(`metric-${state}`);
+            }
+        }
+
+        _updateMenu(snapshot) {
+            this._menuItems.cpu.label.text = `CPU: ${this._formatPercent(snapshot.cpu)} / ${this._formatTemperature(snapshot.cpuTemperature)}`;
+            this._menuItems.gpu.label.text = `GPU: ${this._formatPercent(snapshot.gpu)} / ${this._formatTemperature(snapshot.gpuTemperature)}`;
+            this._menuItems.ram.label.text = `RAM: ${this._formatMemory(snapshot.ramUsedKiB)} / ${this._formatMemory(snapshot.ramTotalKiB)} (${this._formatPercent(snapshot.ram)})`;
+            this._menuItems.vram.label.text = `VRAM: ${formatVram(snapshot.vramUsedMiB, snapshot.vramTotalMiB)} (${this._formatPercent(snapshot.vram)})`;
+            this._menuItems.name.label.text = `GPU: ${snapshot.gpuName ?? 'N/D'}`;
+            this._menuItems.updatedAt.label.text = `Atualizado: ${this._formatUpdatedAt(snapshot.updatedAt)}`;
+        }
+
+        _formatMemory(kib) {
+            return kib === null ? 'N/D' : `${(kib / 1024 / 1024).toFixed(1)}GiB`;
+        }
+
+        _formatUpdatedAt(timestamp) {
+            if (timestamp === null) {
+                return 'N/D';
+            }
+
+            return new Date(timestamp).toLocaleTimeString('en-GB', {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+                hour12: false,
+            });
         }
 
         destroy() {
-            if (this._updateInterval) {
-                GLib.source_remove(this._updateInterval);
+            this._destroyed = true;
+            if (this._timerId !== 0) {
+                GLib.source_remove(this._timerId);
+                this._timerId = 0;
             }
+            if (this._gpuCancellable !== null) {
+                this._gpuCancellable.cancel();
+                this._gpuCancellable = null;
+            }
+            if (this._gpuProcess !== null) {
+                try {
+                    this._gpuProcess.force_exit();
+                } catch (error) {
+                    console.error('system-monitor: subprocess cleanup failed', error);
+                }
+                this._gpuProcess = null;
+            }
+
+            this._collecting = false;
+            this._previousCpuSample = null;
+            this._snapshot = null;
+            this._menuItems = null;
+            this._cpuLabel = null;
+            this._gpuLabel = null;
+            this._ramLabel = null;
+            this._vramLabel = null;
+            this._layout = null;
             super.destroy();
         }
     });
@@ -291,6 +487,7 @@ export default class SystemInfoExtension extends Extension {
     enable() {
         this._systemInfoButton = new SystemInfoButton();
         Main.panel.addToStatusArea('system-info', this._systemInfoButton, 0, 'right');
+        this._systemInfoButton.start();
     }
 
     disable() {
