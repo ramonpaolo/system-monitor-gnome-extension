@@ -1,98 +1,93 @@
-# GNOME Extension Metrics
+# System Monitor GNOME Extension
 
 ![Example of Extension](assets/extension.png)
 
-## English README
+## English
 
-This GNOME extension displays 5 key metrics at the top of Ubuntu:
-- CPU Usage
-- CPU Temperature
-- GPU Usage
-- GPU Temperature
-- Memory Usage
+This GNOME Shell 50 extension displays seven system metrics in the panel, in the order `CPU | RAM | GPU | VRAM`:
+- CPU usage
+- CPU temperature
+- GPU usage
+- GPU temperature
+- instantaneous GPU power draw in watts
+- RAM usage
+- VRAM usage (used/total)
 
 ### Features
-- Real-time monitoring
-- Clean and minimal interface
-- Lightweight performance
-- Easy to install and use
+- Updates every 2 seconds without blocking GNOME Shell.
+- Displays `N/D` when a metric is unavailable instead of reporting a false zero.
+- Displays instantaneous NVIDIA GPU power draw as rounded watts in the panel and menu.
+- Shows VRAM in MiB, matching `nvidia-smi` (e.g. `23211/24564MiB`).
+- Current hardware scope is NVIDIA GPUs through `nvidia-smi` and AMD CPU temperature through the `k10temp` sensor and its `Tctl` reading.
 
 ### Installation
-1. Download the `install-extension.sh` file
-2. Give execute permission: `sudo chmod +x install-extension.sh`
-3. Run the script: `./install-extension.sh`
+
+From a local clone, run:
+
+```bash
+chmod +x install-extension.sh
+./install-extension.sh
+```
 
 ### Requirements
-- GNOME 40+
-- Ubuntu 21.04+
+- GNOME Shell 50
+- `lm-sensors` (`sensors`) with an AMD `k10temp` device for CPU temperature
+- NVIDIA drivers providing `nvidia-smi` for GPU and VRAM metrics
 
-## How to Test the Extension
+### Wayland validation
 
-To test this extension:
+The extension is intended for the current Wayland session. After installation:
 
-1. Make sure you have the dependencies installed:
-   - `nvidia-smi` (for NVIDIA GPU monitoring)
-   - `sensors` (for temperature readings)
+1. Confirm the extension is enabled in the GNOME Extensions app.
+2. Check the panel after at least three polling cycles (about 6 seconds) and open the indicator menu to compare the detailed values.
+3. If you need to reload only the extension, disable and re-enable `System Monitor` from the GNOME Extensions app or with `gnome-extensions`; do not restart GNOME Shell from a Wayland session.
+4. Inspect recent user-session messages when diagnosing a missing metric:
 
-2. Install the extension following the steps above.
+   ```bash
+   journalctl --user --since "5 minutes ago" --no-pager
+   ```
 
-3. Restart GNOME Shell with `Alt+F2`, type `r` and press Enter.
+## Português
 
-4. The extension should appear on the panel, displaying real-time metrics.
-
-5. To disable the extension:
-   - Use the GNOME Extensions app
-   - Disable the "System Monitor" extension
-   - Restart the GNOME Shell again
-
-6. To re-enable:
-   - Activate it again through the GNOME Extensions interface
-   - The panel will update automatically
-
-## README em Português
-
-Esta extensão do GNOME exibe 5 métricas importantes no topo do Ubuntu:
-
-- Uso da CPU
-- Temperatura da CPU
-- Uso da GPU
-- Temperatura da GPU
-- Uso da Memória
+Esta extensão do GNOME Shell 50 exibe sete métricas no painel, na ordem `CPU | RAM | GPU | VRAM`:
+- uso da CPU
+- temperatura da CPU
+- uso da GPU
+- temperatura da GPU
+- potência instantânea da GPU em watts
+- uso da RAM
+- uso da VRAM (usada/total)
 
 ### Recursos
-- Monitoramento em tempo real
-- Interface limpa e minimalista
-- Baixo consumo de recursos
-- Fácil instalação e uso
+- Atualização a cada 2 segundos sem bloquear o GNOME Shell.
+- Exibe `N/D` quando uma métrica não está disponível, em vez de inventar o valor zero.
+- Exibe a potência instantânea da GPU NVIDIA em watts arredondados no painel e no menu.
+- Usa MiB para os valores de VRAM, igual ao `nvidia-smi` (ex.: `23211/24564MiB`).
+- O escopo atual é GPU NVIDIA via `nvidia-smi` e temperatura de CPU AMD via o sensor `k10temp` e a leitura `Tctl`.
 
 ### Instalação
-1. Baixe o arquivo `install-extension.sh`
-2. Dê permissão de execução: `sudo chmod +x install-extension.sh`
-3. Execute o script: `./install-extension.sh`
+
+Em uma cópia local do repositório, execute:
+
+```bash
+chmod +x install-extension.sh
+./install-extension.sh
+```
 
 ### Requisitos
-- GNOME 40+
-- Ubuntu 21.04+
+- GNOME Shell 50
+- `lm-sensors` (`sensors`) com um dispositivo AMD `k10temp` para temperatura da CPU
+- Drivers NVIDIA que forneçam `nvidia-smi` para as métricas de GPU e VRAM
 
-## Como Testar a Extensão
+### Validação no Wayland
 
-Para testar esta extensão:
+A extensão foi preparada para a sessão Wayland atual. Depois da instalação:
 
-1. Certifique-se de que você tem as dependências instaladas:
-   - `nvidia-smi` (para monitoramento da GPU NVIDIA)
-   - `sensors` (para leitura de temperaturas)
+1. Confirme que a extensão está ativada no aplicativo GNOME Extensions.
+2. Confira o painel depois de pelo menos três ciclos de atualização (cerca de 6 segundos) e abra o menu do indicador para comparar os valores detalhados.
+3. Se precisar recarregar somente a extensão, desative e ative novamente `System Monitor` pelo aplicativo GNOME Extensions ou com `gnome-extensions`; não reinicie o GNOME Shell em uma sessão Wayland.
+4. Consulte as mensagens recentes da sessão do usuário ao investigar uma métrica ausente:
 
-2. Instale a extensão seguindo os passos acima.
-
-3. Reinicie o GNOME Shell com `Alt+F2`, digite `r` e pressione Enter.
-
-4. A extensão deve aparecer na barra de tarefas, exibindo as métricas em tempo real.
-
-5. Para desativar a extensão:
-   - Use o GNOME Extensions app
-   - Desative a extensão "System Monitor"
-   - Reinicie o GNOME Shell novamente
-
-6. Para reativar:
-   - Ative novamente pela interface do GNOME Extensions
-   - O painel será atualizado automaticamente
+   ```bash
+   journalctl --user --since "5 minutes ago" --no-pager
+   ```

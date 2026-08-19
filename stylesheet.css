@@ -1,35 +1,26 @@
-/* stylesheet.css */
 .system-info-layout {
-    spacing: 6px;
-    padding: 4px;
+    spacing: 4px;
+    padding: 0 4px;
 }
 
-.system-info-icon {
-    icon-size: 16px;
-    color: #888888;
+.metric-label {
+    font-size: 1em;
 }
 
-.system-info-label {
-    font-size: 16px;
-    color: #888888;
-    text-align: center;
-}
-
-/* Agrupamento visual por tipo de informação */
-.cpu-group {
-    background-color: rgba(139, 69, 19, 0.1);
-    border-radius: 4px;
-    padding: 2px 6px;
-}
-
-.gpu-group {
-    background-color: rgba(30, 144, 255, 0.1);
-    border-radius: 4px;
-    padding: 2px 6px;
-}
-
+.cpu-group,
+.gpu-group,
 .memory-group {
-    background-color: rgba(50, 205, 50, 0.1);
-    border-radius: 4px;
-    padding: 2px 6px;
+    padding: 0 2px;
+}
+
+.metric-warning {
+    color: st-mix(-st-accent-color, #e5a50a, 35%);
+}
+
+.metric-critical {
+    color: st-mix(-st-accent-color, #e01b24, 35%);
+}
+
+.metric-unknown {
+    opacity: 0.6;
 }
