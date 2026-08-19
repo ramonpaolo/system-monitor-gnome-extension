@@ -8,7 +8,7 @@ are adjacent and NVIDIA GPU power draw is visible.
 The panel order will be:
 
 ```text
-CPU 18% 57°C | RAM 55% | GPU 11% 40°C 43W | VRAM 18.1/24.0GiB
+CPU 18% 57°C | RAM 55% | GPU 11% 40°C 43W | VRAM 23211/24564MiB
 ```
 
 The same resource order will be used in the click menu.

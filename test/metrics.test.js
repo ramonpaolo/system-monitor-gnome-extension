@@ -119,8 +119,13 @@ test('dados inválidos viram null e não zero', () => {
   assert.equal(calculateMemoryUsage(0, 0), null);
 });
 
+test('formata VRAM em MiB como o nvidia-smi', () => {
+  assert.equal(formatVram(23211, 24564), '23211/24564MiB');
+  assert.equal(formatVram(18572, 24564), '18572/24564MiB');
+});
+
 test('formata VRAM e thresholds', () => {
-  assert.equal(formatVram(18572, 24564), '18.1/24.0GiB');
+  assert.equal(formatVram(23211, 24564), '23211/24564MiB');
   assert.equal(formatVram(NaN, 24564), 'N/D');
   assert.equal(formatVram(1, 0), 'N/D');
   assert.equal(formatVram(-1, 24564), 'N/D');

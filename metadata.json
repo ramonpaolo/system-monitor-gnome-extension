@@ -2,6 +2,6 @@
     "name": "System Monitor",
     "description": "Monitor de sistema para exibir informações como CPU, GPU e memória na barra de tarefas",
     "uuid": "system-monitor@system-monitor.com",
-    "version": 3,
+    "version": 4,
     "shell-version": ["50"]
 }

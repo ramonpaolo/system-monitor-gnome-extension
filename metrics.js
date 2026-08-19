@@ -147,7 +147,7 @@ export function formatVram(usedMiB, totalMiB) {
     return 'N/D';
   }
 
-  return `${(usedMiB / 1024).toFixed(1)}/${(totalMiB / 1024).toFixed(1)}GiB`;
+  return `${Math.round(usedMiB)}/${Math.round(totalMiB)}MiB`;
 }
 
 export function classifyMetric(value, kind) {

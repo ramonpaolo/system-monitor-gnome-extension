@@ -17,7 +17,7 @@ This GNOME Shell 50 extension displays seven system metrics in the panel, in the
 - Updates every 2 seconds without blocking GNOME Shell.
 - Displays `N/D` when a metric is unavailable instead of reporting a false zero.
 - Displays instantaneous NVIDIA GPU power draw as rounded watts in the panel and menu.
-- Uses binary GiB (`1024 MiB`) for VRAM values.
+- Shows VRAM in MiB, matching `nvidia-smi` (e.g. `23211/24564MiB`).
 - Current hardware scope is NVIDIA GPUs through `nvidia-smi` and AMD CPU temperature through the `k10temp` sensor and its `Tctl` reading.
 
 ### Installation
@@ -62,7 +62,7 @@ Esta extensão do GNOME Shell 50 exibe sete métricas no painel, na ordem `CPU |
 - Atualização a cada 2 segundos sem bloquear o GNOME Shell.
 - Exibe `N/D` quando uma métrica não está disponível, em vez de inventar o valor zero.
 - Exibe a potência instantânea da GPU NVIDIA em watts arredondados no painel e no menu.
-- Usa GiB binário (`1024 MiB`) para os valores de VRAM.
+- Usa MiB para os valores de VRAM, igual ao `nvidia-smi` (ex.: `23211/24564MiB`).
 - O escopo atual é GPU NVIDIA via `nvidia-smi` e temperatura de CPU AMD via o sensor `k10temp` e a leitura `Tctl`.
 
 ### Instalação
